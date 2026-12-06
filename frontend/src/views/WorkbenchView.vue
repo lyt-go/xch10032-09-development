@@ -70,6 +70,13 @@
       </tbody>
     </table></div>
 
+    <CorrigendumPanel
+      v-if="meta.key === 'hydrology_archive' || meta.key === 'public_service'"
+      ref="corrPanelRef"
+      @error="errorMessage = $event"
+      @refresh="reload"
+    />
+
     <div v-if="showCreate" class="modal-backdrop" data-testid="create-modal">
       <form class="modal" @submit.prevent="submitCreate">
         <h3>登记{{ meta.entity }}</h3>
@@ -103,6 +110,7 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/backend-service'
+import CorrigendumPanel from '@/views/CorrigendumPanel.vue'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
@@ -115,6 +123,10 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const corrPanelRef = ref<InstanceType<typeof CorrigendumPanel> | null>(null)
+
+const ARCHIVE_FLOW_ACTIONS = ['提交勘误', '勘误签收']
+const PUBLIC_FLOW_ACTIONS = ['提交答复更正', '提供答复']
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -167,6 +179,21 @@ async function submitCreate() {
 
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
+  // 档案勘误与公众答复接续动作走专用办理面板，不走通用状态流转
+  if (ARCHIVE_FLOW_ACTIONS.includes(action)) {
+    if (meta.key !== 'hydrology_archive') return
+    if (row.status !== '已归档' && action === '提交勘误') {
+      errorMessage.value = '仅已归档的整编档案可在归档后办理勘误'
+      return
+    }
+    corrPanelRef.value?.openArchiveFlow(action as '提交勘误' | '勘误签收', row)
+    return
+  }
+  if (PUBLIC_FLOW_ACTIONS.includes(action)) {
+    if (meta.key !== 'public_service') return
+    corrPanelRef.value?.openPublicFlow(action as '提交答复更正' | '提供答复', row)
+    return
+  }
   try {
     const result = await applyAction(meta.key, Number(row.id), action)
     if (!result.ok) throw new Error(result.message)

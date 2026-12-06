@@ -16,6 +16,7 @@
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/corrigendum.py  档案勘误与公众查阅答复接续接口
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
 │   ├── app/services/base.py     共享服务骨架
 │   └── app/store.py          内存数据仓库与示例数据
@@ -75,3 +76,35 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 档案勘误与公众查阅答复接续
+
+资料整编（`hydrology_archive`）归档后允许办理勘误，公众服务（`public_service`）
+通过**申请号**与整编窗口衔接，两个窗口可就同一份文件核对当时发出的材料与后来更正的内容。
+
+流程：
+
+1. 档案员对「已归档」整编档案**提交勘误**：登记更正表号、原单位/更正单位、勘误范围、
+   一套完整引用依据和附件清单（被更正附件登记新旧版本号；含原始数值等未受影响附件标记
+   为「无须更改」并保留原版本号）。
+2. 档案窗口**勘误签收**后更正才生效；未签收的勘误不会被答复窗口读取。
+3. 公众服务在办答复（已受理/需跟进）**提交答复更正**，按申请号读取整编确认的勘误范围
+   与引用依据；已发答复保留发出当时的表号、单位与发送回执，不可改写。
+4. **提供答复**时只能提交一套完整引用依据，并登记实际发出的材料版本、发送回执及是否
+   需要继续补答（置「需跟进」后可在原窗口再次提交答复请求补答）。更正附件必须采用新
+   单位/新版本，未更改附件保持原版本，清单外材料禁止随发，同一附件禁止两种版本混搭。
+5. `GET /api/application/{申请号}/review` 供两个窗口按原申请号核对已发答复快照与该档案
+   全部勘误记录，整编表与未更改附件可分别找到。
+
+专用接口（业务校验均在领域服务内）：
+
+| 接口 | 说明 |
+| --- | --- |
+| `POST /api/hydrology_archive/{id}/corrigendum` | 归档后提交勘误 |
+| `POST /api/hydrology_archive/{id}/corrigendum/acknowledge` | 档案窗口勘误签收 |
+| `POST /api/public_service/{id}/reply-correction` | 在办答复读取已签收勘误并提交更正 |
+| `POST /api/public_service/{id}/reply` | 提供答复，登记引用依据、材料版本与发送回执 |
+| `GET /api/application/{申请号}/review` | 按申请号核对已发材料与勘误内容 |
+
+端到端场景测试：`python3` 运行仓库根目录 `tests/test_corrigendum_flow.py`
+（需 `PYTHONPATH` 指向 `backend`，并通过 `WORKBENCH_DB` 指定临时数据库）。
